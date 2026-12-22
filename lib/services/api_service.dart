@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Cliente del servidor Nido (HTTPS con certificado auto-firmado en LAN o dominio remoto).
@@ -27,6 +28,9 @@ class ApiService {
   int _port = defaultPort;
   String? _token;
   String? _mac;
+  String? _wakeUrl;
+  String? _wakeKey;
+  bool _wakeSynced = false;
 
   /// Huella del certificado del servidor, fijada en el primer login correcto.
   String? _pinnedCert;
@@ -42,6 +46,12 @@ class ApiService {
   String? get ip => _ip;
   int get port => _port;
   String? get mac => _mac;
+
+  /// Datos para pedir el encendido desde fuera de casa, si está configurado.
+  ({String url, String key})? get remoteWake =>
+      _wakeUrl == null || _wakeKey == null
+          ? null
+          : (url: _wakeUrl!, key: _wakeKey!);
   String? get pinnedCertificate => _pinnedCert;
   String? get remoteHost => _remote;
   bool get usingRemote => _useRemote;
@@ -66,6 +76,8 @@ class ApiService {
         ? defaultRemote
         : savedRemote;
     _mac = await _storage.read(key: 'server_mac');
+    _wakeUrl = await _storage.read(key: 'wake_url');
+    _wakeKey = await _storage.read(key: 'wake_key');
     _pinnedCert = await _storage.read(key: 'server_cert');
     return hasConfig;
   }
@@ -90,6 +102,32 @@ class ApiService {
   Future<void> saveMac(String? mac) async {
     _mac = (mac == null || mac.isEmpty) ? null : mac;
     await _storage.write(key: 'server_mac', value: _mac);
+  }
+
+  /// Guarda en el móvil los datos del encendido remoto, una vez por arranque:
+  /// harán falta justo cuando el servidor no responda.
+  Future<void> syncWakeConfig() async {
+    if (_wakeSynced) return;
+    final result = await get('/wake/config');
+    if (!result.success) return;
+    _wakeSynced = true;
+    final url = '${result.data['url'] ?? ''}', key = '${result.data['key'] ?? ''}';
+    final usable = url.startsWith('https://') && key.isNotEmpty;
+    _wakeUrl = usable ? url : null;
+    _wakeKey = usable ? key : null;
+    await _storage.write(key: 'wake_url', value: _wakeUrl);
+    await _storage.write(key: 'wake_key', value: _wakeKey);
+  }
+
+  Future<String> _deviceName() async {
+    try {
+      final name = await const MethodChannel('dev.auralix.nido/device')
+          .invokeMethod<String>('name');
+      if (name != null) return name;
+    } catch (_) {
+      // Solo Android lo implementa.
+    }
+    return Platform.operatingSystem;
   }
 
   /// Comprueba el servidor y, si no está en la IP guardada, lo busca en la
@@ -234,11 +272,14 @@ class ApiService {
       _send('POST', path, body: body, timeout: timeout);
   Future<ApiResult> patch(String path, Map<String, dynamic> body) =>
       _send('PATCH', path, body: body);
+  Future<ApiResult> put(String path, Map<String, dynamic> body) =>
+      _send('PUT', path, body: body);
   Future<ApiResult> delete(String path) => _send('DELETE', path);
 
   Future<ApiResult> login(String pin) async {
     final result =
-        await _send('POST', '/auth/login', body: {'pin': pin}, auth: false);
+        await _send('POST', '/auth/login',
+            body: {'pin': pin, 'device': await _deviceName()}, auth: false);
     if (result.success) {
       _token = result.data['token'] as String?;
       await _storage.write(key: 'jwt_token', value: _token);
@@ -274,6 +315,9 @@ class ApiService {
   Future<void> resetApp() async {
     _token = null;
     _mac = null;
+    _wakeUrl = null;
+    _wakeKey = null;
+    _wakeSynced = false;
     _pinnedCert = null;
     _seenCert = null;
     _ip = defaultIp;

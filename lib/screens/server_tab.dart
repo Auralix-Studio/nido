@@ -5,7 +5,11 @@ import '../services/api_service.dart';
 import '../services/terminal_messenger.dart';
 import '../widgets/terminal_widgets.dart';
 import '../widgets/wake_button.dart';
+import 'backups_screen.dart';
+import 'history_screen.dart';
 import 'home_screen.dart';
+import 'schedules_screen.dart';
+import 'sessions_screen.dart';
 
 class ServerTab extends StatefulWidget {
   const ServerTab({super.key});
@@ -29,6 +33,7 @@ class _ServerTabState extends State<ServerTab> with Polling {
       // Con la MAC guardada, la app podrá encenderlo cuando esté apagado.
       await api.saveMac(result.data['wol_mac'] as String?);
     }
+    if (result.success) await api.syncWakeConfig();
     if (!mounted) return;
     setState(() {
       if (result.success) {
@@ -169,6 +174,16 @@ class _ServerTabState extends State<ServerTab> with Polling {
               ],
             ),
           ),
+          const SizedBox(height: 25),
+          const SectionTitle('TOOLS'),
+          _tool(Icons.show_chart, 'history', 'CPU, RAM, temperatura y red',
+              const HistoryScreen()),
+          _tool(Icons.schedule, 'schedules', 'Apagados y cortes de WiFi',
+              const SchedulesScreen()),
+          _tool(Icons.backup_outlined, 'backups', 'Copias de seguridad',
+              const BackupsScreen()),
+          _tool(Icons.devices, 'sessions', 'Dispositivos con acceso',
+              const SessionsScreen()),
           if (status['allow_power'] == true) ...[
             const SizedBox(height: 25),
             Wrap(
@@ -193,6 +208,34 @@ class _ServerTabState extends State<ServerTab> with Polling {
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _tool(IconData icon, String title, String detail, Widget screen) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Panel(
+        onTap: () => Navigator.push(
+            context, MaterialPageRoute(builder: (_) => screen)),
+        child: Row(children: [
+          Icon(icon, size: 18, color: AppColors.function),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.bold)),
+                Text(detail,
+                    style: const TextStyle(
+                        fontSize: 10, color: AppColors.comment)),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right, size: 18, color: AppColors.comment),
+        ]),
       ),
     );
   }

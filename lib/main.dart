@@ -5,6 +5,7 @@ import 'core/theme/theme_manager.dart';
 import 'screens/login_screen.dart';
 import 'screens/splash_screen.dart';
 import 'services/api_service.dart';
+import 'widgets/lock_gate.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
@@ -35,6 +36,13 @@ class NidoApp extends StatelessWidget {
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
         themeMode: ThemeManager.instance.themeMode,
+        builder: (context, child) => LockGate(
+          onUsePin: () async {
+            await ApiService.instance.logout();
+            ApiService.instance.onUnauthorized?.call();
+          },
+          child: child!,
+        ),
         home: const SplashScreen(),
       ),
     );

@@ -6,6 +6,7 @@ Necesita el servicio [`nido-server`](https://github.com/Auralix-Studio/nido-serv
 ## Pestañas
 
 - **server**: recursos en tiempo real (CPU, RAM, temperatura, discos, red), reinicio y apagado.
+  Desde `TOOLS`: gráficas (1 h a 7 días), horarios, copias de seguridad y sesiones abiertas.
 - **services**: servicios systemd y contenedores Docker. Toca uno para iniciar/detener/reiniciar, ver logs o fijarlo (`pin()`); si un servicio fijado se cae, genera una alerta.
 - **network**: quién está conectado ahora, quién se ha visto y qué dispositivos son nuevos. Toca uno para ponerle nombre, tipo y marcarlo como conocido.
 - **alerts**: historial de eventos (dispositivo nuevo, servicio caído, intentos de acceso).
@@ -24,8 +25,13 @@ del servidor: se guarda sola al conectarse, o escríbela en `SERVER_MAC`. El mó
 debe estar en la WiFi de casa y el servidor tener Wake-on-LAN activado
 (`scripts/enable-wol.sh` en `nido-server`).
 
+Desde fuera de casa también funciona si configuras un relé; ver "Encenderlo desde
+fuera de casa" en el README de `nido-server`.
+
 ## Seguridad
 
+- `APP_LOCK` (en la configuración de red) pide huella, rostro o el bloqueo del móvil al abrir la app y tras un minuto en segundo plano.
+- `sessions` lista los dispositivos con acceso y permite cerrar el de un móvil perdido.
 - En el primer login se fija el certificado del servidor; si luego cambia, la app se niega a conectar por la red local.
 - Al cerrar sesión, el token se anula también en el servidor.
 

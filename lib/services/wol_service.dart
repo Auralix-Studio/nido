@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:crypto/crypto.dart';
 
 /// Enciende el servidor por la red local con un "magic packet" (Wake-on-LAN).
 class WolService {
@@ -15,6 +17,31 @@ class WolService {
         ...List.filled(6, 0xff),
         for (int i = 0; i < 16; i++) ...mac,
       ]);
+
+  /// Mensaje firmado para el relé; mismo formato que wake_relay.go.
+  static String signedMessage(String key, int timestamp) {
+    final mac = Hmac(sha256, utf8.encode(key))
+        .convert(utf8.encode('wake.$timestamp'));
+    return 'wake.$timestamp.$mac';
+  }
+
+  /// Pide al relé de casa, a través de ntfy, que encienda el servidor.
+  static Future<bool> wakeRemote(String url, String key) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final request = await client.postUrl(Uri.parse(url));
+      request.write(signedMessage(
+          key, DateTime.now().millisecondsSinceEpoch ~/ 1000));
+      final response =
+          await request.close().timeout(const Duration(seconds: 10));
+      await response.drain<void>();
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   /// Devuelve false si no se pudo enviar. Que se envíe no garantiza que el
   /// equipo encienda: depende de su BIOS y de su tarjeta de red.

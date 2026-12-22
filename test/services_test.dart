@@ -20,6 +20,12 @@ void main() {
     expect(packet.sublist(96), [0, 1, 2, 3, 4, 5]);
   });
 
+  test('el mensaje para el relé coincide con el del servidor', () {
+    // Vector calculado con signWake de nido-server (features_test.go).
+    expect(WolService.signedMessage('clave', 1800000000),
+        'wake.1800000000.02c03ea49452848cd80f81dc5da5d6f4b08f4909cdccedfbe57da08288f626cd');
+  });
+
   test('solo se acepta el certificado fijado y nunca para el dominio', () async {
     FlutterSecureStorage.setMockInitialValues({'server_cert': 'bueno'});
     final api = ApiService.instance;

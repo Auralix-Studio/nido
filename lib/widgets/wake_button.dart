@@ -20,11 +20,17 @@ class _WakeButtonState extends State<WakeButton> {
   Future<void> _wake() async {
     final api = ApiService.instance;
     setState(() => _waiting = true);
-    final sent = await WolService.wake(api.mac!, serverIp: api.ip);
+    final remote = api.remoteWake;
+    // Por las dos vías: la app no sabe si está en la WiFi de casa.
+    final results = await Future.wait([
+      if (api.mac != null) WolService.wake(api.mac!, serverIp: api.ip),
+      if (remote != null) WolService.wakeRemote(remote.url, remote.key),
+    ]);
+    final sent = results.contains(true);
     if (!mounted) return;
     if (!sent) {
       setState(() => _waiting = false);
-      TerminalMessenger.show(context, 'WAKE_FAILED: conéctate a la WiFi de casa',
+      TerminalMessenger.show(context, 'WAKE_FAILED: revisa tu conexión',
           isError: true);
       return;
     }
@@ -49,7 +55,8 @@ class _WakeButtonState extends State<WakeButton> {
 
   @override
   Widget build(BuildContext context) {
-    if (ApiService.instance.mac == null) {
+    if (ApiService.instance.mac == null &&
+        ApiService.instance.remoteWake == null) {
       return const Text(
           'Para encenderlo desde aquí, guarda su MAC en la configuración de red.',
           textAlign: TextAlign.center,

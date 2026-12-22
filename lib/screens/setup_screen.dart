@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/app_lock.dart';
 import '../services/terminal_messenger.dart';
 import '../services/wol_service.dart';
 import '../widgets/terminal_widgets.dart';
@@ -82,6 +83,23 @@ class _SetupScreenState extends State<SetupScreen> {
     if (reachable) Navigator.pop(context);
   }
 
+  Future<void> _setLock(bool on) async {
+    if (on && !await AppLock.instance.isAvailable()) {
+      if (mounted) {
+        TerminalMessenger.show(
+            context, 'Configura antes huella o PIN en el móvil',
+            isError: true);
+      }
+      return;
+    }
+    final done = await AppLock.instance.setEnabled(on);
+    if (!mounted) return;
+    setState(() {});
+    if (!done) {
+      TerminalMessenger.show(context, 'NOT_VERIFIED', isError: true);
+    }
+  }
+
   Future<void> _forgetCertificate() async {
     final ok = await confirmAction(context,
         title: 'FORGET_CERTIFICATE?',
@@ -144,7 +162,17 @@ class _SetupScreenState extends State<SetupScreen> {
                   style: TextStyle(fontSize: 11)),
             ),
           ],
-          const SizedBox(height: 40),
+          const SizedBox(height: 15),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: AppLock.instance.enabled,
+            onChanged: _busy ? null : _setLock,
+            title: const Text('APP_LOCK',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+            subtitle: const Text('Pedir huella o rostro al abrir la app',
+                style: TextStyle(fontSize: 10)),
+          ),
+          const SizedBox(height: 25),
           OutlinedButton(
             onPressed: _busy ? null : _save,
             child: _busy
