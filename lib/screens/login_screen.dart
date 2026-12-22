@@ -1,7 +1,9 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/api_service.dart';
 import '../services/terminal_messenger.dart';
+import '../widgets/wake_button.dart';
 import 'home_screen.dart';
 import 'setup_screen.dart';
 import '../core/theme/app_colors.dart';
@@ -14,6 +16,8 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  // Los servidores antiguos pueden tener aún un PIN de 4 dígitos.
+  static const _minPin = 4, _maxPin = 10;
   String _pin = '';
   bool _isLoading = false;
   bool _isOffline = false;
@@ -36,12 +40,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _checkServerStatus() async {
     final api = ApiService.instance;
-    if (!api.hasConfig) {
-      // Primera vez: intenta encontrar el servidor en la red local.
-      final found = await api.discoverServer();
-      if (found != null) await api.configure(found.ip, found.port);
-    }
-    final isReachable = api.hasConfig && await api.isServerReachable();
+    final isReachable = await api.findServer();
     if (mounted) {
       setState(() {
         _isOffline = !isReachable;
@@ -50,12 +49,9 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _onNumberTap(int n) {
-    if (_pin.length < 4) {
+    if (_pin.length < _maxPin) {
       HapticFeedback.lightImpact();
       setState(() => _pin += n.toString());
-      if (_pin.length == 4) {
-        _attemptLogin();
-      }
     }
   }
 
@@ -76,14 +72,14 @@ class _LoginScreenState extends State<LoginScreen> {
       } else if (key.keyLabel.length == 1 &&
           RegExp(r'[0-9]').hasMatch(key.keyLabel)) {
         _onNumberTap(int.parse(key.keyLabel));
-      } else if (key == LogicalKeyboardKey.enter && _pin.length == 4) {
+      } else if (key == LogicalKeyboardKey.enter) {
         _attemptLogin();
       }
     }
   }
 
   Future<void> _attemptLogin() async {
-    if (_pin.length < 4 || _isLoading) return;
+    if (_pin.length < _minPin || _isLoading) return;
 
     setState(() => _isLoading = true);
     final result = await ApiService.instance.login(_pin);
@@ -142,6 +138,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           ApiService.instance.hasConfig
                               ? 'Sin respuesta en ${_ipControllerText()}'
                               : 'No encontrado: configura la IP del servidor'),
+                      const SizedBox(height: 10),
+                      WakeButton(onAwake: _checkServerStatus),
                     ],
                     const SizedBox(height: 30),
                     _buildPinDisplay(colorScheme),
@@ -180,10 +178,10 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _buildPinDisplay(ColorScheme colorScheme) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
-      children: List.generate(4, (index) {
+      children: List.generate(max(_pin.length, 6), (index) {
         bool filled = index < _pin.length;
         return Container(
-          margin: const EdgeInsets.symmetric(horizontal: 8),
+          margin: const EdgeInsets.symmetric(horizontal: 6),
           width: 12,
           height: 12,
           decoration: BoxDecoration(
@@ -224,7 +222,15 @@ class _LoginScreenState extends State<LoginScreen> {
             _keyBtn(theme, 'BACK', _onDelete, isSmall: true),
           ],
         ),
-        if (_isLoading)
+        if (!_isLoading)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: OutlinedButton(
+              onPressed: _pin.length < _minPin ? null : _attemptLogin,
+              child: const Text('login()'),
+            ),
+          )
+        else
           const Padding(
             padding: EdgeInsets.only(top: 20),
             child: SizedBox(

@@ -17,7 +17,23 @@ Necesita el servicio [`nido-server`](https://github.com/Auralix-Studio/nido-serv
 3. Introduce el PIN que definiste al instalar el servidor.
 4. En **network**, pulsa `trust_all()` para marcar como conocidos los dispositivos actuales. A partir de ahí, cualquiera que aparezca saldrá como `NEW`.
 
+## Encender el servidor
+
+Si está apagado, la app muestra `wake_server()` (Wake-on-LAN). Necesita la MAC
+del servidor: se guarda sola al conectarse, o escríbela en `SERVER_MAC`. El móvil
+debe estar en la WiFi de casa y el servidor tener Wake-on-LAN activado
+(`scripts/enable-wol.sh` en `nido-server`).
+
+## Seguridad
+
+- En el primer login se fija el certificado del servidor; si luego cambia, la app se niega a conectar por la red local.
+- Al cerrar sesión, el token se anula también en el servidor.
+
 ## Compilación
+
+El ID de la aplicación es `dev.auralix.nido`. Para firmar con tu propia clave crea
+`android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`);
+sin él se usa la firma de depuración.
 
 ```bash
 flutter pub get

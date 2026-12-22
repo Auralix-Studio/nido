@@ -4,6 +4,7 @@ import '../core/theme/app_colors.dart';
 import '../services/api_service.dart';
 import '../services/terminal_messenger.dart';
 import '../widgets/terminal_widgets.dart';
+import '../widgets/wake_button.dart';
 import 'home_screen.dart';
 
 class ServerTab extends StatefulWidget {
@@ -22,7 +23,12 @@ class _ServerTabState extends State<ServerTab> with Polling {
 
   @override
   Future<void> refresh() async {
-    final result = await ApiService.instance.get('/server/status');
+    final api = ApiService.instance;
+    final result = await api.get('/server/status');
+    if (result.success && api.mac == null) {
+      // Con la MAC guardada, la app podrá encenderlo cuando esté apagado.
+      await api.saveMac(result.data['wol_mac'] as String?);
+    }
     if (!mounted) return;
     setState(() {
       if (result.success) {
@@ -40,7 +46,7 @@ class _ServerTabState extends State<ServerTab> with Polling {
         title: '${label.toUpperCase()}_SERVER?',
         message: action == 'reboot'
             ? 'El servidor se reiniciará y sus servicios dejarán de responder unos minutos.'
-            : 'El servidor se apagará. Tendrás que encenderlo físicamente.',
+            : 'El servidor se apagará. Desde la WiFi de casa podrás encenderlo con wake_server() si tiene Wake-on-LAN activado; si no, tendrás que hacerlo físicamente.',
         confirmLabel: label.toUpperCase(),
         danger: true);
     if (!ok) return;
@@ -79,6 +85,7 @@ class _ServerTabState extends State<ServerTab> with Polling {
             TerminalMessenger.inlineBanner(
                 'SERVER_UNREACHABLE', 'Mostrando los últimos datos recibidos',
                 isError: true),
+            WakeButton(onAwake: refresh),
             const SizedBox(height: 15),
           ],
           const SectionTitle('SERVER_INFO'),
@@ -242,8 +249,12 @@ class _ServerTabState extends State<ServerTab> with Polling {
                 'Sin respuesta en ${ApiService.instance.address}.',
                 isError: true),
             const SizedBox(height: 20),
+            WakeButton(onAwake: refresh),
             TextButton(
-                onPressed: refresh, child: const Text('retry_connection()')),
+                onPressed: () async {
+                  await ApiService.instance.findServer();
+                  await refresh();
+                }, child: const Text('retry_connection()')),
           ],
         ),
       ),

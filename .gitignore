@@ -15,6 +15,7 @@ local.properties
 *.aab
 *.keystore
 *.jks
+key.properties
 
 # iOS
 *.mode1v3

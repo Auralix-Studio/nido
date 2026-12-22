@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.auralink.aur" "\0"
-            VALUE "FileDescription", "auralink" "\0"
+            VALUE "CompanyName", "Auralix" "\0"
+            VALUE "FileDescription", "nido" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "auralink" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.auralink.aur. All rights reserved." "\0"
-            VALUE "OriginalFilename", "auralink.exe" "\0"
-            VALUE "ProductName", "auralink" "\0"
+            VALUE "InternalName", "nido" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Auralix. All rights reserved." "\0"
+            VALUE "OriginalFilename", "nido.exe" "\0"
+            VALUE "ProductName", "nido" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

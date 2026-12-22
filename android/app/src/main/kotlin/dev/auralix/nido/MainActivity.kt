@@ -1,4 +1,4 @@
-package com.auralink.aur
+package dev.auralix.nido
 
 import io.flutter.embedding.android.FlutterActivity
 

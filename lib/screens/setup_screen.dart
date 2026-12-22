@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/terminal_messenger.dart';
+import '../services/wol_service.dart';
 import '../widgets/terminal_widgets.dart';
 
 class SetupScreen extends StatefulWidget {
@@ -14,6 +15,7 @@ class _SetupScreenState extends State<SetupScreen> {
   final _ipController = TextEditingController();
   final _portController = TextEditingController();
   final _remoteController = TextEditingController();
+  final _macController = TextEditingController();
   bool _busy = false;
 
   @override
@@ -23,6 +25,7 @@ class _SetupScreenState extends State<SetupScreen> {
     _ipController.text = api.ip ?? '';
     _portController.text = api.port.toString();
     _remoteController.text = api.remoteHost ?? '';
+    _macController.text = api.mac ?? '';
   }
 
   @override
@@ -30,6 +33,7 @@ class _SetupScreenState extends State<SetupScreen> {
     _ipController.dispose();
     _portController.dispose();
     _remoteController.dispose();
+    _macController.dispose();
     super.dispose();
   }
 
@@ -56,9 +60,16 @@ class _SetupScreenState extends State<SetupScreen> {
         .trim()
         .replaceFirst(RegExp(r'^https?://'), '')
         .replaceFirst(RegExp(r'/+$'), '');
+    final mac = _macController.text.trim();
     if (ip.isEmpty && remote.isEmpty) return;
+    if (mac.isNotEmpty && WolService.parseMac(mac) == null) {
+      TerminalMessenger.show(context, 'INVALID_MAC: usa AA:BB:CC:DD:EE:FF',
+          isError: true);
+      return;
+    }
     setState(() => _busy = true);
     await ApiService.instance.configure(ip, port, remote: remote);
+    await ApiService.instance.saveMac(mac);
     final reachable = await ApiService.instance.isServerReachable();
     if (!mounted) return;
     setState(() => _busy = false);
@@ -71,6 +82,18 @@ class _SetupScreenState extends State<SetupScreen> {
     if (reachable) Navigator.pop(context);
   }
 
+  Future<void> _forgetCertificate() async {
+    final ok = await confirmAction(context,
+        title: 'FORGET_CERTIFICATE?',
+        message:
+            'Hazlo solo si has reinstalado el servidor. La app confiará en el próximo certificado que vea al iniciar sesión.',
+        confirmLabel: 'FORGET',
+        danger: true);
+    if (!ok) return;
+    await ApiService.instance.forgetCertificate();
+    if (mounted) setState(() {});
+  }
+
   Future<void> _reset() async {
     final ok = await confirmAction(context,
         title: 'RESET_ALL_CONFIG?',
@@ -80,14 +103,17 @@ class _SetupScreenState extends State<SetupScreen> {
     if (!ok) return;
     await ApiService.instance.resetApp();
     if (!mounted) return;
-    _ipController.clear();
-    _remoteController.clear();
+    setState(() {});
+    _ipController.text = ApiService.defaultIp;
+    _remoteController.text = ApiService.defaultRemote;
+    _macController.clear();
     _portController.text = ApiService.defaultPort.toString();
     TerminalMessenger.show(context, 'APP_CONFIG_CLEARED', isSuccess: true);
   }
 
   @override
   Widget build(BuildContext context) {
+    final certificate = ApiService.instance.pinnedCertificate;
     return Scaffold(
       appBar: AppBar(title: const Text('ENV_CONFIG'), centerTitle: true),
       body: ListView(
@@ -105,6 +131,19 @@ class _SetupScreenState extends State<SetupScreen> {
           const SizedBox(height: 15),
           _field('REMOTE_HOST (fuera de casa)', _remoteController,
               'nido.aurx.pro'),
+          const SizedBox(height: 15),
+          _field('SERVER_MAC (para encenderlo por la red)', _macController,
+              'AA:BB:CC:DD:EE:FF'),
+          if (certificate != null) ...[
+            const SizedBox(height: 15),
+            InfoRow('CERTIFICATE', '${certificate.substring(0, 16)}…',
+                icon: Icons.verified_user_outlined),
+            TextButton(
+              onPressed: _busy ? null : _forgetCertificate,
+              child: const Text('forget_certificate()',
+                  style: TextStyle(fontSize: 11)),
+            ),
+          ],
           const SizedBox(height: 40),
           OutlinedButton(
             onPressed: _busy ? null : _save,

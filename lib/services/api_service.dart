@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Cliente del servidor Nido (HTTPS con certificado auto-firmado en LAN o dominio remoto).
@@ -15,9 +16,8 @@ class ApiService {
 
   final _storage = const FlutterSecureStorage();
   late final HttpClient _http = HttpClient()
-    // El certificado auto-firmado solo se acepta en la red local; el dominio
-    // externo debe presentar uno válido.
-    ..badCertificateCallback = ((cert, host, port) => host != _remote)
+    ..badCertificateCallback = ((cert, host, port) =>
+        acceptCertificate(host, sha256.convert(cert.der).toString()))
     ..connectionTimeout = const Duration(seconds: 4)
     // Menor que el keep-alive del servidor (30 s): nunca se reutiliza una
     // conexión que el servidor ya cerró.
@@ -26,6 +26,11 @@ class ApiService {
   String? _ip = defaultIp;
   int _port = defaultPort;
   String? _token;
+  String? _mac;
+
+  /// Huella del certificado del servidor, fijada en el primer login correcto.
+  String? _pinnedCert;
+  String? _seenCert;
 
   /// Dominio para entrar desde fuera de casa (p. ej. nido.aurx.pro).
   String? _remote = defaultRemote;
@@ -36,6 +41,8 @@ class ApiService {
 
   String? get ip => _ip;
   int get port => _port;
+  String? get mac => _mac;
+  String? get pinnedCertificate => _pinnedCert;
   String? get remoteHost => _remote;
   bool get usingRemote => _useRemote;
   bool get hasConfig => _ip != null || _remote != null;
@@ -58,7 +65,48 @@ class ApiService {
     _remote = (savedRemote == null || savedRemote.isEmpty)
         ? defaultRemote
         : savedRemote;
+    _mac = await _storage.read(key: 'server_mac');
+    _pinnedCert = await _storage.read(key: 'server_cert');
     return hasConfig;
+  }
+
+  /// El certificado auto-firmado solo vale en la red local y, tras el primer
+  /// login, solo si es el mismo: así otro equipo que tome la IP del servidor
+  /// no puede hacerse pasar por él. El dominio externo necesita uno válido.
+  bool acceptCertificate(String host, String fingerprint) {
+    if (host == _remote || host != _ip) return false;
+    if (_pinnedCert != null) return fingerprint == _pinnedCert;
+    _seenCert = fingerprint;
+    return true;
+  }
+
+  /// Olvida el certificado fijado (p. ej. tras reinstalar el servidor).
+  Future<void> forgetCertificate() async {
+    _pinnedCert = null;
+    _seenCert = null;
+    await _storage.delete(key: 'server_cert');
+  }
+
+  Future<void> saveMac(String? mac) async {
+    _mac = (mac == null || mac.isEmpty) ? null : mac;
+    await _storage.write(key: 'server_mac', value: _mac);
+  }
+
+  /// Comprueba el servidor y, si no está en la IP guardada, lo busca en la
+  /// red local: el router puede haberle dado otra.
+  Future<bool> findServer() async {
+    final reachable = await isServerReachable();
+    if (reachable && !_useRemote) return true;
+    final found = await discoverServer();
+    if (found == null || (found.ip == _ip && found.port == _port)) {
+      return reachable;
+    }
+    final (oldIp, oldPort) = (_ip, _port);
+    await configure(found.ip, found.port);
+    if (await isServerReachable() && !_useRemote) return true;
+    await configure(oldIp, oldPort);
+    _useRemote = reachable;
+    return reachable;
   }
 
   Future<void> configure(String? ip, int port, {String? remote}) async {
@@ -135,7 +183,7 @@ class ApiService {
         return ApiResult(success: true, data: data);
       }
       if (response.statusCode == 401 && auth) {
-        await logout();
+        await _clearSession();
         onUnauthorized?.call();
       }
       final detail = data is Map ? data['detail'] : null;
@@ -166,6 +214,14 @@ class ApiService {
         return _send(method, path, auth: auth, timeout: timeout, retry: false);
       }
       return ApiResult(success: false, message: e.message);
+    } on HandshakeException {
+      // Se rechazó el certificado antes de enviar nada.
+      if (retry && _hasAlternative) {
+        _useRemote = !_useRemote;
+        return _send(method, path,
+            body: body, auth: auth, timeout: timeout, retry: false);
+      }
+      return const ApiResult(success: false, message: 'certificate_rejected');
     } catch (e) {
       return ApiResult(success: false, message: e.toString());
     }
@@ -186,6 +242,10 @@ class ApiService {
     if (result.success) {
       _token = result.data['token'] as String?;
       await _storage.write(key: 'jwt_token', value: _token);
+      if (!_useRemote && _pinnedCert == null && _seenCert != null) {
+        _pinnedCert = _seenCert;
+        await _storage.write(key: 'server_cert', value: _pinnedCert);
+      }
     }
     return result;
   }
@@ -198,13 +258,24 @@ class ApiService {
     return result.success && (service == 'nido' || service == 'aura-home');
   }
 
+  /// Cierra la sesión también en el servidor, si responde.
   Future<void> logout() async {
+    if (_token != null) {
+      await _send('POST', '/auth/logout', timeout: 3, retry: false);
+    }
+    await _clearSession();
+  }
+
+  Future<void> _clearSession() async {
     _token = null;
     await _storage.delete(key: 'jwt_token');
   }
 
   Future<void> resetApp() async {
     _token = null;
+    _mac = null;
+    _pinnedCert = null;
+    _seenCert = null;
     _ip = defaultIp;
     _remote = defaultRemote;
     _useRemote = false;
